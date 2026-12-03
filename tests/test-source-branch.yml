@@ -1,0 +1,32 @@
+name: Test install from source-branch (with legacy nix-installer-branch)
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - id: action
+        uses: .
+        with:
+          determinate: false
+          source-branch: main
+          nix-installer-branch: main
+          _internal-strict-mode: true
+      - name: Assert nix installed and works
+        run: |
+          set -e
+          if ! command -v nix >/dev/null 2>&1; then
+            echo "FAIL: nix not found on PATH"
+            exit 1
+          fi
+          nix --version
+          RESULT="$(nix-instantiate --eval -E '40 + 2')"
+          echo "eval result: $RESULT"
+          if [ "$RESULT" != "42" ]; then
+            echo "FAIL: expected 42"
+            exit 1
+          fi
+          echo "PASS"

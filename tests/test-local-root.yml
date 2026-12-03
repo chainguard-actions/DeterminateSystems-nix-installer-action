@@ -1,0 +1,39 @@
+name: Test install from local-root binary directory
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Download nix-installer binary into a local root
+        env:
+          LOCAL_ROOT: ${{ runner.temp }}/nix-local
+        run: |
+          set -e
+          case "$(uname -m)" in
+            x86_64) ARCH=x86_64 ;;
+            aarch64|arm64) ARCH=aarch64 ;;
+            *) echo "unsupported arch $(uname -m)"; exit 1 ;;
+          esac
+          mkdir -p "$LOCAL_ROOT"
+          curl -sSfL -o "$LOCAL_ROOT/nix-installer-$ARCH-linux" \
+            "https://github.com/DeterminateSystems/nix-installer/releases/download/v3.11.3/nix-installer-$ARCH-linux"
+          chmod +x "$LOCAL_ROOT/nix-installer-$ARCH-linux"
+          ls -l "$LOCAL_ROOT"
+      - id: action
+        uses: .
+        with:
+          local-root: ${{ runner.temp }}/nix-local
+          _internal-strict-mode: true
+      - name: Assert Nix version from local binary installed
+        run: |
+          VERSION="$(nix --version)"
+          echo "version: $VERSION"
+          if ! echo "$VERSION" | grep -q "2.31.2"; then
+            echo "FAIL: expected Nix 2.31.2 from local installer v3.11.3"
+            exit 1
+          fi
+          echo "PASS"

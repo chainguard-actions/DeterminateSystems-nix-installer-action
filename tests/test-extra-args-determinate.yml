@@ -1,0 +1,37 @@
+name: Test extra-args already containing --determinate (no duplicate flag)
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - id: action
+        uses: .
+        with:
+          determinate: true
+          extra-args: --determinate
+          ssl-cert-file: /etc/ssl/certs/ca-certificates.crt
+          _internal-strict-mode: true
+      - name: Assert Determinate Nix is installed
+        run: |
+          set -e
+          VERSION="$(nix --version)"
+          echo "version: $VERSION"
+          if ! echo "$VERSION" | grep -qi "determinate"; then
+            echo "FAIL: expected Determinate Nix version string"
+            exit 1
+          fi
+          if [ ! -x /usr/local/bin/determinate-nixd ]; then
+            echo "FAIL: determinate-nixd not installed"
+            exit 1
+          fi
+          RESULT="$(nix-instantiate --eval -E '6 * 7')"
+          echo "eval result: $RESULT"
+          if [ "$RESULT" != "42" ]; then
+            echo "FAIL: expected 42"
+            exit 1
+          fi
+          echo "PASS"

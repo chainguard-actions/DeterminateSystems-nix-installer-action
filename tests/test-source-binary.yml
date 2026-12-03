@@ -1,0 +1,38 @@
+name: Test install from source-binary on disk
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Download nix-installer binary to disk
+        env:
+          BIN: ${{ runner.temp }}/nix-installer-bin
+        run: |
+          set -e
+          case "$(uname -m)" in
+            x86_64) ARCH=x86_64 ;;
+            aarch64|arm64) ARCH=aarch64 ;;
+            *) echo "unsupported arch $(uname -m)"; exit 1 ;;
+          esac
+          curl -sSfL -o "$BIN" \
+            "https://github.com/DeterminateSystems/nix-installer/releases/download/v3.11.3/nix-installer-$ARCH-linux"
+          chmod +x "$BIN"
+          ls -l "$BIN"
+      - id: action
+        uses: .
+        with:
+          source-binary: ${{ runner.temp }}/nix-installer-bin
+          _internal-strict-mode: true
+      - name: Assert Nix version from on-disk binary installed
+        run: |
+          VERSION="$(nix --version)"
+          echo "version: $VERSION"
+          if ! echo "$VERSION" | grep -q "2.31.2"; then
+            echo "FAIL: expected Nix 2.31.2 from installer binary v3.11.3"
+            exit 1
+          fi
+          echo "PASS"

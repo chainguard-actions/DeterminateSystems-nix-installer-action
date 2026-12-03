@@ -1,0 +1,43 @@
+name: Test second install is a no-op
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - id: first
+        uses: .
+        with:
+          determinate: false
+          _internal-strict-mode: true
+      - name: Record first install
+        run: |
+          nix --version
+          readlink -f /nix/var/nix/profiles/default > /tmp/first-profile
+          cat /tmp/first-profile
+      - id: second
+        uses: .
+        with:
+          determinate: false
+          _internal-strict-mode: true
+      - name: Assert existing install was reused
+        run: |
+          set -e
+          nix --version
+          SECOND="$(readlink -f /nix/var/nix/profiles/default)"
+          FIRST="$(cat /tmp/first-profile)"
+          echo "first: $FIRST"
+          echo "second: $SECOND"
+          if [ "$FIRST" != "$SECOND" ]; then
+            echo "FAIL: default profile changed; expected existing install to be reused"
+            exit 1
+          fi
+          RESULT="$(nix-instantiate --eval -E '"ok"')"
+          if [ "$RESULT" != '"ok"' ]; then
+            echo "FAIL: nix eval returned $RESULT"
+            exit 1
+          fi
+          echo "PASS"

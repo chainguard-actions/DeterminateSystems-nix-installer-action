@@ -1,0 +1,70 @@
+name: Test upstream Nix install with extra-conf
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - id: action
+        uses: .
+        with:
+          determinate: false
+          logger: pretty
+          backtrace: full
+          _internal-strict-mode: true
+          extra-conf: |
+            use-sqlite-wal = true
+      - name: Assert nix is on PATH and works
+        run: |
+          set -e
+          echo "PATH: $PATH"
+          if ! command -v nix >/dev/null 2>&1; then
+            echo "FAIL: nix not found on PATH"
+            exit 1
+          fi
+          nix --version
+          RESULT="$(nix-instantiate --eval -E '1 + 2')"
+          echo "eval result: $RESULT"
+          if [ "$RESULT" != "3" ]; then
+            echo "FAIL: expected nix eval to return 3"
+            exit 1
+          fi
+          echo "PASS"
+      - name: Assert nix.conf contains extra-conf and trusted user
+        run: |
+          # extra-conf may be written to nix.conf or to the included nix.custom.conf
+          FILES=""
+          for f in /etc/nix/nix.conf /etc/nix/nix.custom.conf; do
+            if [ -f "$f" ]; then
+              echo "== $f =="
+              cat -n "$f"
+              FILES="$FILES $f"
+            fi
+          done
+          if ! cat $FILES | grep -qE '^[[:space:]]*use-sqlite-wal[[:space:]]*=[[:space:]]*true'; then
+            echo "FAIL: extra-conf line missing from nix.conf / nix.custom.conf"
+            exit 1
+          fi
+          if ! cat $FILES | grep -qE '^[[:space:]]*(extra-)?trusted-users[[:space:]]*=.*root'; then
+            echo "FAIL: trusted-users line missing from nix config"
+            exit 1
+          fi
+          # Also verify the effective config as seen by nix itself
+          EFFECTIVE="$(nix config show use-sqlite-wal 2>/dev/null || nix show-config 2>/dev/null | grep '^use-sqlite-wal' | sed 's/.*= *//')"
+          echo "effective use-sqlite-wal: $EFFECTIVE"
+          if [ "$(echo "$EFFECTIVE" | tr -d '[:space:]')" != "true" ]; then
+            echo "FAIL: nix does not report use-sqlite-wal = true"
+            exit 1
+          fi
+          echo "PASS"
+      - name: Assert KVM variable exported
+        run: |
+          echo "DETERMINATE_NIX_KVM: $DETERMINATE_NIX_KVM"
+          if [ "$DETERMINATE_NIX_KVM" != "0" ] && [ "$DETERMINATE_NIX_KVM" != "1" ]; then
+            echo "FAIL: DETERMINATE_NIX_KVM should be 0 or 1"
+            exit 1
+          fi
+          echo "PASS"

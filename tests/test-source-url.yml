@@ -1,0 +1,24 @@
+name: Test install from pinned source-url
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - id: action
+        uses: .
+        with:
+          source-url: https://github.com/DeterminateSystems/nix-installer/releases/download/v3.11.3/nix-installer-x86_64-linux
+          _internal-strict-mode: true
+      - name: Assert expected Nix version installed
+        run: |
+          VERSION="$(nix --version)"
+          echo "version: $VERSION"
+          if ! echo "$VERSION" | grep -q "2.31.2"; then
+            echo "FAIL: expected Nix 2.31.2 from installer v3.11.3"
+            exit 1
+          fi
+          echo "PASS"

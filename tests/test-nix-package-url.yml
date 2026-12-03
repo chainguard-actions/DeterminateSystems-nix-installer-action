@@ -1,0 +1,25 @@
+name: Test upstream Nix install from explicit nix-package-url
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - id: action
+        uses: .
+        with:
+          determinate: false
+          nix-package-url: https://releases.nixos.org/nix/nix-2.28.3/nix-2.28.3-${{ runner.arch == 'ARM64' && 'aarch64' || 'x86_64' }}-linux.tar.xz
+          _internal-strict-mode: true
+      - name: Assert Nix from nix-package-url installed
+        run: |
+          VERSION="$(nix --version)"
+          echo "version: $VERSION"
+          if ! echo "$VERSION" | grep -q "2.28.3"; then
+            echo "FAIL: expected Nix 2.28.3 from nix-package-url"
+            exit 1
+          fi
+          echo "PASS"

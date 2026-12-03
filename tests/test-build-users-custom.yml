@@ -1,0 +1,72 @@
+name: Test custom build users/group with linux planner
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - id: action
+        uses: .
+        with:
+          determinate: false
+          planner: linux
+          init: none
+          log-directives: nix_installer=info
+          nix-build-group-id: "31000"
+          nix-build-group-name: nixtestbld
+          nix-build-user-base: "31000"
+          nix-build-user-count: "4"
+          nix-build-user-prefix: nixtestbld
+          _internal-strict-mode: true
+      - name: Assert nix works
+        run: |
+          set -e
+          nix --version
+          RESULT="$(nix-instantiate --eval -E '20 + 22')"
+          echo "eval result: $RESULT"
+          if [ "$RESULT" != "42" ]; then
+            echo "FAIL: expected 42"
+            exit 1
+          fi
+          echo "PASS"
+      - name: Assert custom build group exists
+        run: |
+          GROUP="$(getent group nixtestbld || true)"
+          echo "group: $GROUP"
+          if [ -z "$GROUP" ]; then
+            echo "FAIL: group nixtestbld not created"
+            exit 1
+          fi
+          GID="$(echo "$GROUP" | cut -d: -f3)"
+          if [ "$GID" != "31000" ]; then
+            echo "FAIL: expected gid 31000, got $GID"
+            exit 1
+          fi
+          echo "PASS"
+      - name: Assert custom build users exist
+        run: |
+          getent passwd | grep '^nixtestbld' || true
+          COUNT="$(getent passwd | grep -c '^nixtestbld[0-9]' || true)"
+          echo "user count: $COUNT"
+          if [ "$COUNT" != "4" ]; then
+            echo "FAIL: expected 4 build users with prefix nixtestbld"
+            exit 1
+          fi
+          for uid in $(getent passwd | grep '^nixtestbld[0-9]' | cut -d: -f3); do
+            if [ "$uid" -le 31000 ] || [ "$uid" -gt 31004 ]; then
+              echo "FAIL: uid $uid outside expected range 31001-31004"
+              exit 1
+            fi
+          done
+          echo "PASS"
+      - name: Assert nix config uses the custom build group
+        run: |
+          cat /etc/nix/nix.conf
+          if ! grep -qE '^[[:space:]]*build-users-group[[:space:]]*=[[:space:]]*nixtestbld' /etc/nix/nix.conf; then
+            echo "FAIL: build-users-group not set to nixtestbld"
+            exit 1
+          fi
+          echo "PASS"

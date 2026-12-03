@@ -1,0 +1,25 @@
+name: Test install from source-tag (with legacy nix-installer-tag)
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - id: action
+        uses: .
+        with:
+          source-tag: v3.11.3
+          nix-installer-tag: v3.11.3
+          _internal-strict-mode: true
+      - name: Assert Nix version from tagged installer installed
+        run: |
+          VERSION="$(nix --version)"
+          echo "version: $VERSION"
+          if ! echo "$VERSION" | grep -q "2.31.2"; then
+            echo "FAIL: expected Nix 2.31.2 from installer tag v3.11.3"
+            exit 1
+          fi
+          echo "PASS"
