@@ -1,0 +1,42 @@
+name: Test second run detects existing install
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - id: first
+        uses: .
+        with:
+          kvm: false
+      - name: Record receipt mtime
+        id: receipt
+        run: |
+          if [ ! -f /nix/receipt.json ]; then
+            echo "FAIL: first install left no receipt"
+            exit 1
+          fi
+          echo "mtime=$(stat -c %Y /nix/receipt.json)" >> "$GITHUB_OUTPUT"
+      - id: second
+        uses: .
+        with:
+          kvm: false
+      - name: Assert second run reused existing install
+        env:
+          OUTCOME: ${{ steps.second.outcome }}
+          BEFORE: ${{ steps.receipt.outputs.mtime }}
+        run: |
+          echo "second outcome: $OUTCOME"
+          if [ "$OUTCOME" != "success" ]; then
+            echo "FAIL: second run should succeed"
+            exit 1
+          fi
+          AFTER="$(stat -c %Y /nix/receipt.json)"
+          echo "receipt mtime before=$BEFORE after=$AFTER"
+          if [ "$BEFORE" != "$AFTER" ]; then
+            echo "FAIL: receipt changed; Nix was reinstalled instead of reused"
+            exit 1
+          fi
+          nix --version
+          echo "PASS"

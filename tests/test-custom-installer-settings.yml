@@ -1,0 +1,49 @@
+name: Test install with custom installer settings (build group, logging, planner)
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - id: action
+        uses: .
+        with:
+          kvm: false
+          backtrace: full
+          logger: pretty
+          log-directives: nix_installer=info
+          planner: linux
+          init: none
+          ssl-cert-file: /etc/ssl/certs/ca-certificates.crt
+          nix-build-group-name: nixbldtest
+          nix-build-group-id: "31000"
+          nix-build-user-base: "31000"
+          nix-build-user-count: "4"
+          nix-build-user-prefix: nixbldtest
+      - name: Assert nix is installed
+        run: |
+          if ! command -v nix >/dev/null 2>&1; then
+            echo "FAIL: nix not found on PATH"
+            exit 1
+          fi
+          nix --version
+          if [ ! -f /nix/receipt.json ]; then
+            echo "FAIL: /nix/receipt.json missing"
+            exit 1
+          fi
+          echo "PASS"
+      - name: Assert custom build group was created with the requested GID
+        run: |
+          ENTRY="$(getent group nixbldtest || true)"
+          echo "group entry: $ENTRY"
+          if [ -z "$ENTRY" ]; then
+            echo "FAIL: group nixbldtest not created"
+            exit 1
+          fi
+          GID="$(echo "$ENTRY" | cut -d: -f3)"
+          if [ "$GID" != "31000" ]; then
+            echo "FAIL: expected GID 31000, got $GID"
+            exit 1
+          fi
+          echo "PASS"

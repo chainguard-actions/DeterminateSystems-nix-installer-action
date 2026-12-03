@@ -1,0 +1,47 @@
+name: Test upstream Nix install with extra-conf
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - id: action
+        uses: .
+        with:
+          determinate: false
+          kvm: false
+          summarize: false
+          extra-conf: |
+            experimental-features = nix-command flakes
+            keep-outputs = true
+      - name: Assert nix is installed from the default profile
+        run: |
+          if ! command -v nix >/dev/null 2>&1; then
+            echo "FAIL: nix not on PATH"
+            exit 1
+          fi
+          echo "nix: $(command -v nix)"
+          nix --version
+          if [ ! -x /nix/var/nix/profiles/default/bin/nix ]; then
+            echo "FAIL: default profile nix binary missing"
+            exit 1
+          fi
+          if [ -x /usr/local/bin/determinate-nixd ]; then
+            echo "FAIL: determinate-nixd should not be installed when determinate=false"
+            exit 1
+          fi
+          echo "PASS"
+      - name: Assert extra-conf lines were written
+        run: |
+          cat /etc/nix/nix.conf
+          CONF="$(cat /etc/nix/nix.conf /etc/nix/nix.custom.conf 2>/dev/null)"
+          if ! echo "$CONF" | grep -q '^keep-outputs = true'; then
+            echo "FAIL: keep-outputs missing from nix config"
+            exit 1
+          fi
+          if ! echo "$CONF" | grep -q 'experimental-features = nix-command flakes'; then
+            echo "FAIL: experimental-features missing from nix config"
+            exit 1
+          fi
+          echo "PASS"
