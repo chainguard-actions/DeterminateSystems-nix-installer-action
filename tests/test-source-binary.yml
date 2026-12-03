@@ -1,0 +1,50 @@
+name: Test source-binary runs an on-disk nix-installer
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - name: Create fake nix-installer binary on disk
+        run: |
+          BIN="$RUNNER_TEMP/fake-nix-installer"
+          cat > "$BIN" <<'OUTER'
+          #!/bin/sh
+          echo "ARGS: $*" > /tmp/fake-nix-installer.log
+          SUDO=""
+          if [ "$(id -u)" != "0" ]; then SUDO=sudo; fi
+          $SUDO mkdir -p /nix/var/nix/profiles/default/bin
+          $SUDO tee /nix/var/nix/profiles/default/bin/nix-daemon >/dev/null <<'EOF'
+          #!/bin/sh
+          mkdir -p /nix/var/nix/daemon-socket
+          touch /nix/var/nix/daemon-socket/socket
+          sleep 5
+          EOF
+          $SUDO chmod +x /nix/var/nix/profiles/default/bin/nix-daemon
+          exit 0
+          OUTER
+          chmod +x "$BIN"
+          rm -f /tmp/fake-nix-installer.log
+          echo "FAKE_BIN=$BIN" >> "$GITHUB_ENV"
+      - id: action
+        uses: .
+        with:
+          source-binary: ${{ env.FAKE_BIN }}
+          determinate: "false"
+          summarize: "false"
+          kvm: "false"
+          diagnostic-endpoint: ""
+      - name: Assert the on-disk binary was executed
+        run: |
+          LOG=/tmp/fake-nix-installer.log
+          if [ ! -f "$LOG" ]; then
+            echo "FAIL: source-binary was not executed"
+            exit 1
+          fi
+          cat "$LOG"
+          if ! grep -q '^ARGS: install .*--prefer-upstream-nix' "$LOG"; then
+            echo "FAIL: unexpected installer arguments"
+            exit 1
+          fi
+          echo "PASS"

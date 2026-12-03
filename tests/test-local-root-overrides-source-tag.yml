@@ -1,0 +1,54 @@
+name: Test local-root overrides source-tag / nix-installer-tag
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - name: Create fake nix-installer in a local root
+        run: |
+          ROOT="$RUNNER_TEMP/fake-installer-root"
+          mkdir -p "$ROOT"
+          cat > "$ROOT/nix-installer-x86_64-linux" <<'OUTER'
+          #!/bin/sh
+          echo "ARGS: $*" > /tmp/fake-nix-installer.log
+          SUDO=""
+          if [ "$(id -u)" != "0" ]; then SUDO=sudo; fi
+          $SUDO mkdir -p /nix/var/nix/profiles/default/bin
+          $SUDO tee /nix/var/nix/profiles/default/bin/nix-daemon >/dev/null <<'EOF'
+          #!/bin/sh
+          mkdir -p /nix/var/nix/daemon-socket
+          touch /nix/var/nix/daemon-socket/socket
+          sleep 5
+          EOF
+          $SUDO chmod +x /nix/var/nix/profiles/default/bin/nix-daemon
+          exit 0
+          OUTER
+          chmod +x "$ROOT/nix-installer-x86_64-linux"
+          cp "$ROOT/nix-installer-x86_64-linux" "$ROOT/nix-installer-aarch64-linux"
+          rm -f /tmp/fake-nix-installer.log
+          echo "FAKE_ROOT=$ROOT" >> "$GITHUB_ENV"
+      - id: action
+        uses: .
+        with:
+          local-root: ${{ env.FAKE_ROOT }}
+          source-tag: v0.0.0-does-not-exist
+          nix-installer-tag: v0.0.0-does-not-exist
+          determinate: "false"
+          summarize: "false"
+          kvm: "false"
+          diagnostic-endpoint: ""
+      - name: Assert the local-root binary was used instead of the tag
+        run: |
+          LOG=/tmp/fake-nix-installer.log
+          if [ ! -f "$LOG" ]; then
+            echo "FAIL: local-root binary was not used"
+            exit 1
+          fi
+          cat "$LOG"
+          if ! grep -q '^ARGS: install ' "$LOG"; then
+            echo "FAIL: installer was not called with 'install'"
+            exit 1
+          fi
+          echo "PASS"

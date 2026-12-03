@@ -1,0 +1,75 @@
+name: Test local-root fake installer receives planner/extra-args/logging inputs
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - name: Create fake nix-installer in a local root
+        run: |
+          ROOT="$RUNNER_TEMP/fake-installer-root"
+          mkdir -p "$ROOT"
+          cat > "$ROOT/nix-installer-x86_64-linux" <<'OUTER'
+          #!/bin/sh
+          LOG=/tmp/fake-nix-installer.log
+          {
+            echo "ARGS: $*"
+            env | grep -E '^(NIX_INSTALLER_[A-Z_]+|RUST_BACKTRACE)=' || true
+          } > "$LOG"
+          SUDO=""
+          if [ "$(id -u)" != "0" ]; then SUDO=sudo; fi
+          $SUDO mkdir -p /nix/var/nix/profiles/default/bin
+          $SUDO tee /nix/var/nix/profiles/default/bin/nix-daemon >/dev/null <<'EOF'
+          #!/bin/sh
+          mkdir -p /nix/var/nix/daemon-socket
+          touch /nix/var/nix/daemon-socket/socket
+          sleep 5
+          EOF
+          $SUDO chmod +x /nix/var/nix/profiles/default/bin/nix-daemon
+          exit 0
+          OUTER
+          sed -i 's/^          //' "$ROOT/nix-installer-x86_64-linux"
+          chmod +x "$ROOT/nix-installer-x86_64-linux"
+          cp "$ROOT/nix-installer-x86_64-linux" "$ROOT/nix-installer-aarch64-linux"
+          rm -f /tmp/fake-nix-installer.log
+          echo "FAKE_ROOT=$ROOT" >> "$GITHUB_ENV"
+          head -3 "$ROOT/nix-installer-x86_64-linux"
+      - id: action
+        uses: .
+        with:
+          local-root: ${{ env.FAKE_ROOT }}
+          determinate: "false"
+          summarize: "false"
+          kvm: "false"
+          diagnostic-endpoint: ""
+          planner: linux
+          init: none
+          extra-args: "--no-confirm --explain"
+          backtrace: full
+          logger: compact
+          log-directives: nix_installer=trace
+      - name: Assert fake installer received the inputs
+        run: |
+          LOG=/tmp/fake-nix-installer.log
+          if [ ! -f "$LOG" ]; then
+            echo "FAIL: fake installer from local-root was not invoked"
+            exit 1
+          fi
+          cat "$LOG"
+          fail=0
+          check() {
+            if grep -qxF "$1" "$LOG"; then echo "ok: $1"; else echo "FAIL: missing '$1'"; fail=1; fi
+          }
+          ARGS="$(grep '^ARGS: ' "$LOG")"
+          case "$ARGS" in
+            "ARGS: install linux --no-confirm --explain --prefer-upstream-nix"*) echo "ok: args" ;;
+            *) echo "FAIL: unexpected args '$ARGS'"; fail=1 ;;
+          esac
+          check "RUST_BACKTRACE=full"
+          check "NIX_INSTALLER_LOGGER=compact"
+          check "NIX_INSTALLER_LOG_DIRECTIVES=nix_installer=trace"
+          check "NIX_INSTALLER_INIT=none"
+          check "NIX_INSTALLER_NO_CONFIRM=true"
+          if [ "$fail" != 0 ]; then exit 1; fi
+          echo "PASS"

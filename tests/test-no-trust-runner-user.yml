@@ -1,0 +1,28 @@
+name: Test trust-runner-user false omits trusted-users entry
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - id: action
+        uses: .
+        with:
+          determinate: "false"
+          summarize: "false"
+          diagnostic-endpoint: ""
+          trust-runner-user: "false"
+      - name: Assert nix installed and runner user not added as trusted
+        run: |
+          cat /etc/nix/nix.conf || { echo "FAIL: /etc/nix/nix.conf missing"; exit 1; }
+          NIX_BIN="$(command -v nix || echo /nix/var/nix/profiles/default/bin/nix)"
+          "$NIX_BIN" --version || { echo "FAIL: nix not runnable"; exit 1; }
+          RUNNER_USER="$(id -un)"
+          echo "runner user: $RUNNER_USER"
+          if grep -E '^trusted-users' /etc/nix/nix.conf | grep -qw "$RUNNER_USER" \
+             && [ "$RUNNER_USER" != "root" ]; then
+            echo "FAIL: runner user was added to trusted-users"
+            exit 1
+          fi
+          echo "PASS"

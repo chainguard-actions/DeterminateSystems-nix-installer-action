@@ -1,0 +1,63 @@
+name: Test local-root fake installer receives package url / proxy / ssl cert inputs
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - name: Create fake nix-installer in a local root
+        run: |
+          ROOT="$RUNNER_TEMP/fake-installer-root"
+          mkdir -p "$ROOT"
+          cat > "$ROOT/nix-installer-x86_64-linux" <<'OUTER'
+          #!/bin/sh
+          LOG=/tmp/fake-nix-installer.log
+          {
+            echo "ARGS: $*"
+            env | grep -E '^(NIX_INSTALLER_[A-Z_]+|RUST_BACKTRACE)=' || true
+          } > "$LOG"
+          SUDO=""
+          if [ "$(id -u)" != "0" ]; then SUDO=sudo; fi
+          $SUDO mkdir -p /nix/var/nix/profiles/default/bin
+          $SUDO tee /nix/var/nix/profiles/default/bin/nix-daemon >/dev/null <<'EOF'
+          #!/bin/sh
+          mkdir -p /nix/var/nix/daemon-socket
+          touch /nix/var/nix/daemon-socket/socket
+          sleep 5
+          EOF
+          $SUDO chmod +x /nix/var/nix/profiles/default/bin/nix-daemon
+          exit 0
+          OUTER
+          chmod +x "$ROOT/nix-installer-x86_64-linux"
+          cp "$ROOT/nix-installer-x86_64-linux" "$ROOT/nix-installer-aarch64-linux"
+          rm -f /tmp/fake-nix-installer.log
+          echo "FAKE_ROOT=$ROOT" >> "$GITHUB_ENV"
+      - id: action
+        uses: .
+        with:
+          local-root: ${{ env.FAKE_ROOT }}
+          determinate: "false"
+          summarize: "false"
+          kvm: "false"
+          diagnostic-endpoint: ""
+          nix-package-url: https://example.invalid/nix-package.tar.xz
+          proxy: http://proxy.example.invalid:3128
+          ssl-cert-file: /etc/ssl/certs/ca-certificates.crt
+      - name: Assert fake installer received network settings
+        run: |
+          LOG=/tmp/fake-nix-installer.log
+          if [ ! -f "$LOG" ]; then
+            echo "FAIL: fake installer from local-root was not invoked"
+            exit 1
+          fi
+          cat "$LOG"
+          fail=0
+          check() {
+            if grep -qxF "$1" "$LOG"; then echo "ok: $1"; else echo "FAIL: missing '$1'"; fail=1; fi
+          }
+          check "NIX_INSTALLER_NIX_PACKAGE_URL=https://example.invalid/nix-package.tar.xz"
+          check "NIX_INSTALLER_PROXY=http://proxy.example.invalid:3128"
+          check "NIX_INSTALLER_SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt"
+          if [ "$fail" != 0 ]; then exit 1; fi
+          echo "PASS"

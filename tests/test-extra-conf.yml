@@ -1,0 +1,44 @@
+name: Test extra-conf is written to nix config
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - id: action
+        uses: .
+        with:
+          determinate: "false"
+          summarize: "false"
+          diagnostic-endpoint: ""
+          extra-conf: |
+            max-jobs = 3
+            keep-outputs = true
+      - name: Assert nix config contains extra-conf lines
+        run: |
+          # The installer writes extra-conf either into nix.conf or into
+          # nix.custom.conf (which nix.conf pulls in via !include).
+          CONF=""
+          for f in /etc/nix/nix.conf /etc/nix/nix.custom.conf; do
+            if [ -f "$f" ]; then
+              echo "---- $f ----"
+              cat "$f"
+              echo "-------------"
+              CONF="$CONF
+          $(cat "$f")"
+            fi
+          done
+          if [ -z "$CONF" ]; then
+            echo "FAIL: no nix config files found"
+            exit 1
+          fi
+          if ! echo "$CONF" | grep -qE '^[[:space:]]*max-jobs *= *3[[:space:]]*$'; then
+            echo "FAIL: max-jobs = 3 not found"
+            exit 1
+          fi
+          if ! echo "$CONF" | grep -qE '^[[:space:]]*keep-outputs *= *true[[:space:]]*$'; then
+            echo "FAIL: keep-outputs = true not found"
+            exit 1
+          fi
+          echo "PASS"

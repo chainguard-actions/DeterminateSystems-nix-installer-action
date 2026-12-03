@@ -1,0 +1,44 @@
+name: Test basic install (upstream Nix)
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - id: action
+        uses: .
+        with:
+          determinate: "false"
+          summarize: "false"
+          diagnostic-endpoint: ""
+      - name: Assert nix is installed
+        run: |
+          echo "PATH: $PATH"
+          if [ ! -d /nix/store ]; then
+            echo "FAIL: /nix/store does not exist"
+            exit 1
+          fi
+          NIX_BIN="$(command -v nix || true)"
+          if [ -z "$NIX_BIN" ]; then
+            NIX_BIN=/nix/var/nix/profiles/default/bin/nix
+          fi
+          echo "nix binary: $NIX_BIN"
+          if [ ! -x "$NIX_BIN" ]; then
+            echo "FAIL: nix binary not found"
+            exit 1
+          fi
+          VERSION="$("$NIX_BIN" --version)"
+          echo "version: $VERSION"
+          if ! echo "$VERSION" | grep -qi "nix"; then
+            echo "FAIL: unexpected nix --version output"
+            exit 1
+          fi
+          echo "PASS"
+      - name: Assert nix is on PATH for later steps
+        run: |
+          if ! command -v nix >/dev/null 2>&1; then
+            echo "FAIL: nix not on PATH"
+            exit 1
+          fi
+          echo "PASS: $(command -v nix)"
