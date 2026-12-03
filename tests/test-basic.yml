@@ -1,0 +1,45 @@
+name: Test basic upstream Nix install
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - id: action
+        uses: .
+        with:
+          determinate: "false"
+          kvm: "false"
+          summarize: "false"
+          diagnostic-endpoint: ""
+      - name: Assert nix is installed and on PATH
+        run: |
+          echo "PATH: $PATH"
+          if ! command -v nix >/dev/null 2>&1; then
+            echo "FAIL: nix not found on PATH"
+            ls -la /nix/var/nix/profiles/default/bin || true
+            exit 1
+          fi
+          VERSION="$(nix --version)"
+          echo "nix version: $VERSION"
+          case "$VERSION" in
+            *nix*) echo "PASS: nix version reported" ;;
+            *) echo "FAIL: unexpected version string"; exit 1 ;;
+          esac
+      - name: Assert nix can evaluate an expression
+        run: |
+          RESULT="$(nix-instantiate --eval -E '1 + 1')"
+          echo "result: $RESULT"
+          if [ "$RESULT" != "2" ]; then
+            echo "FAIL: expected 2"
+            exit 1
+          fi
+          echo "PASS"
+      - name: Assert /nix/store exists
+        run: |
+          if [ ! -d /nix/store ]; then
+            echo "FAIL: /nix/store missing"
+            exit 1
+          fi
+          echo "PASS"

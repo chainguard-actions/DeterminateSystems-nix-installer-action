@@ -1,0 +1,35 @@
+name: Test extra-conf is written to nix config
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - id: action
+        uses: .
+        with:
+          determinate: "false"
+          kvm: "false"
+          summarize: "false"
+          diagnostic-endpoint: ""
+          extra-conf: |
+            max-jobs = 7
+      - name: Assert extra-conf landed in nix config files
+        run: |
+          ls -la /etc/nix || true
+          cat /etc/nix/nix.conf || true
+          if ! grep -RqsE '^\s*max-jobs\s*=\s*7' /etc/nix/; then
+            echo "FAIL: max-jobs = 7 not found under /etc/nix"
+            exit 1
+          fi
+          echo "PASS: extra-conf written"
+      - name: Assert nix reports the configured value
+        run: |
+          VALUE="$(nix --extra-experimental-features nix-command config show max-jobs 2>/dev/null || nix --extra-experimental-features nix-command show-config 2>/dev/null | awk -F' = ' '$1=="max-jobs"{print $2}')"
+          echo "max-jobs: $VALUE"
+          if [ "$VALUE" != "7" ]; then
+            echo "FAIL: expected max-jobs 7"
+            exit 1
+          fi
+          echo "PASS"
