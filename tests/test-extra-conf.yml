@@ -1,0 +1,33 @@
+name: Test extra-conf is written to nix config
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - id: action
+        uses: .
+        with:
+          determinate: false
+          summarize: false
+          kvm: false
+          diagnostic-endpoint: ""
+          extra-conf: |
+            keep-outputs = true
+            max-jobs = 3
+      - name: Assert extra-conf lines present
+        run: |
+          cat /etc/nix/*.conf || true
+          CONF="$(cat /etc/nix/*.conf 2>/dev/null)"
+          for line in "keep-outputs = true" "max-jobs = 3"; do
+            if ! echo "$CONF" | grep -qF "$line"; then
+              echo "FAIL: '$line' not found in /etc/nix config"
+              exit 1
+            fi
+          done
+          echo "PASS"
+      - name: Assert nix works
+        run: |
+          nix --version || { echo "FAIL: nix --version failed"; exit 1; }
+          echo "PASS"

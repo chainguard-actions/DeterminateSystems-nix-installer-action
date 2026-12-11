@@ -1,0 +1,49 @@
+name: Test basic install (upstream Nix)
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - id: action
+        uses: .
+        with:
+          determinate: false
+          summarize: false
+          diagnostic-endpoint: ""
+      - name: Assert nix is installed and on PATH
+        run: |
+          echo "PATH: $PATH"
+          if ! command -v nix >/dev/null 2>&1; then
+            echo "FAIL: nix not found on PATH"
+            exit 1
+          fi
+          VERSION="$(nix --version)"
+          echo "nix --version: $VERSION"
+          if ! echo "$VERSION" | grep -qi "nix"; then
+            echo "FAIL: unexpected nix --version output"
+            exit 1
+          fi
+          if [ ! -d /nix/store ]; then
+            echo "FAIL: /nix/store missing"
+            exit 1
+          fi
+          echo "PASS"
+      - name: Assert nix.conf exists with trusted-users
+        run: |
+          ls -la /etc/nix || true
+          cat /etc/nix/*.conf || true
+          if ! cat /etc/nix/*.conf 2>/dev/null | grep -q "trusted-users"; then
+            echo "FAIL: trusted-users not found in /etc/nix config"
+            exit 1
+          fi
+          echo "PASS"
+      - name: Assert KVM env var exported
+        run: |
+          echo "DETERMINATE_NIX_KVM=$DETERMINATE_NIX_KVM"
+          if [ "$DETERMINATE_NIX_KVM" != "0" ] && [ "$DETERMINATE_NIX_KVM" != "1" ]; then
+            echo "FAIL: DETERMINATE_NIX_KVM not set to 0/1"
+            exit 1
+          fi
+          echo "PASS"
